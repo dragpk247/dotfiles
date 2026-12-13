@@ -1,0 +1,393 @@
+#!/usr/bin/env bash
+# omarchy-laptop-secure-boot: Guided TPM 2.0, systemd-boot, Secure Boot, and BIOS menu helper for ASUS ROG Flow X13
+set -euo pipefail
+
+DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
+GUIDE_PATH="$DOTFILES_DIR/docs/laptop-secure-boot-tpm2-guide.md"
+MENU_SRC="$DOTFILES_DIR/omarchy/extensions/omarchy-menu.jsonc"
+MENU_DEST="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+LOCAL_BIN="$HOME/.local/bin"
+
+usage() {
+    cat << 'EOF'
+Usage: omarchy-laptop-secure-boot [command]
+
+Commands:
+  status        Show live TPM 2.0, bootloader, Secure Boot, menu, and BootOrder status (default)
+  install-menu  Install Reboot to BIOS / Windows menu entries and helper scripts locally
+  next          Inspect current state and guide/run the next setup stage interactively
+  finalize      Verify 14/14 checks, sync Windows EFI (if present), fix BootOrder, clean Limine hook
+  guide         Open the ASUS ROG Flow X13 TPM 2.0 & Secure Boot walkthrough
+  -h, --help    Show this help message
+EOF
+}
+
+confirm() {
+    local prompt="$1"
+    local reply=""
+    read -r -p "$prompt [y/N] " reply
+    [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+read_efivar_u8() {
+    local path="$1"
+    if [[ -r "$path" ]]; then
+        od -An -tu1 -j4 -N1 "$path" 2>/dev/null | tr -d '[:space:]' || true
+    fi
+}
+
+collect_state() {
+    HOST_NAME="$(hostname 2>/dev/null || echo unknown)"
+    SYS_VENDOR="$(cat /sys/devices/virtual/dmi/id/sys_vendor 2>/dev/null || true)"
+    PRODUCT_NAME="$(cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || true)"
+    BIOS_VERSION="$(cat /sys/devices/virtual/dmi/id/bios_version 2>/dev/null || true)"
+
+    MENU_READY=0
+    if [[ -f "$MENU_DEST" ]] \
+        && grep -q '"system.reboot"' "$MENU_DEST" 2>/dev/null \
+        && grep -q '"system.reboot-windows"' "$MENU_DEST" 2>/dev/null \
+        && ! awk '/"system\.reboot"/{f=1} f{print; if(/^\s*\}/) exit}' "$MENU_DEST" 2>/dev/null | grep -q '"alt"'; then
+        MENU_READY=1
+    fi
+
+    SCRIPTS_READY=0
+    if [[ -x "$LOCAL_BIN/omarchy-reboot-windows" && -x "$LOCAL_BIN/omarchy-sync-windows-efi" ]]; then
+        SCRIPTS_READY=1
+    fi
+
+    TPM_PRESENT=0
+    TPM_VERSION=""
+    PCR7_PRESENT=0
+    if [[ -e /dev/tpm0 || -e /dev/tpmrm0 ]]; then
+        TPM_PRESENT=1
+        TPM_VERSION="$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null || echo "?")"
+        if [[ -r /sys/class/tpm/tpm0/pcr-sha256/7 ]]; then
+            PCR7_PRESENT=1
+        fi
+    fi
+
+    BOOT_BACKEND="$(omarchy-boot-backend 2>/dev/null || echo unknown)"
+
+    SB_VAL="$(read_efivar_u8 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c)"
+    SM_VAL="$(read_efivar_u8 /sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c)"
+    if [[ -z "$SB_VAL" ]] && command -v bootctl >/dev/null 2>&1; then
+        local b_out=""
+        b_out="$(bootctl status 2>/dev/null || true)"
+        if grep -qi 'Secure Boot: enabled' <<< "$b_out"; then
+            SB_VAL="1"
+            SM_VAL="0"
+        elif grep -qi 'Secure Boot:.*setup' <<< "$b_out"; then
+            SB_VAL="0"
+            SM_VAL="1"
+        elif grep -qi 'Secure Boot: disabled' <<< "$b_out"; then
+            SB_VAL="0"
+        fi
+    fi
+
+    SB_PASS_COUNT=0
+    SB_FAIL_COUNT=0
+    SB_STATUS_OUT=""
+    if command -v omarchy-boot-secure >/dev/null 2>&1; then
+        SB_STATUS_OUT="$(omarchy-boot-secure status 2>&1 || true)"
+        SB_PASS_COUNT="$(grep -c '^PASS ' <<< "$SB_STATUS_OUT" || true)"
+        SB_FAIL_COUNT="$(grep -c '^FAIL ' <<< "$SB_STATUS_OUT" || true)"
+    fi
+
+    EFI_OUT=""
+    BOOT_ORDER=""
+    OMARCHY_BOOT_ID=""
+    WINDOWS_BOOT_ID=""
+    OMARCHY_FIRST=0
+    if command -v efibootmgr >/dev/null 2>&1; then
+        EFI_OUT="$(efibootmgr 2>/dev/null || true)"
+        BOOT_ORDER="$(sed -n 's/^BootOrder: //p' <<< "$EFI_OUT" | head -n1 || true)"
+        OMARCHY_BOOT_ID="$(grep -i 'Omarchy Boot' <<< "$EFI_OUT" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -n1 || true)"
+        WINDOWS_BOOT_ID="$(grep -i 'Windows Boot Manager' <<< "$EFI_OUT" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -n1 || true)"
+        if [[ -n "$OMARCHY_BOOT_ID" && "$BOOT_ORDER" == "$OMARCHY_BOOT_ID"* ]]; then
+            OMARCHY_FIRST=1
+        fi
+    fi
+
+    LIMINE_HOOK_PRESENT=0
+    if [[ -f /etc/pacman.d/hooks/99-limine-fallback.hook ]]; then
+        LIMINE_HOOK_PRESENT=1
+    fi
+}
+
+determine_next_stage() {
+    if (( ! MENU_READY || ! SCRIPTS_READY )); then
+        echo "install-menu"
+    elif (( ! TPM_PRESENT )); then
+        echo "bios-tpm"
+    elif [[ "$BOOT_BACKEND" != "systemd-boot" ]]; then
+        echo "boot-switch"
+    elif [[ "$SB_VAL" != "1" ]]; then
+        echo "secure-boot"
+    elif (( LIMINE_HOOK_PRESENT )) || [[ -n "$OMARCHY_BOOT_ID" && "$OMARCHY_FIRST" -eq 0 ]]; then
+        echo "finalize"
+    else
+        echo "done"
+    fi
+}
+
+cmd_status() {
+    collect_state
+    echo "=== Omarchy Laptop Secure Boot & TPM 2.0 Status ==="
+    echo "Host    : ${HOST_NAME} (${SYS_VENDOR:-unknown} ${PRODUCT_NAME:-} | BIOS ${BIOS_VERSION:-unknown})"
+    echo ""
+
+    if (( MENU_READY && SCRIPTS_READY )); then
+        echo "[PASS] Menu & helpers   : Reboot to BIOS + Reboot to Windows installed"
+    else
+        echo "[TODO] Menu & helpers   : Run 'omarchy-laptop-secure-boot install-menu'"
+    fi
+
+    if (( TPM_PRESENT )); then
+        echo "[PASS] TPM 2.0          : /dev/tpm0 present (version=${TPM_VERSION}, sha256 pcr7=$([[ $PCR7_PRESENT -eq 1 ]] && echo yes || echo no))"
+    else
+        echo "[TODO] TPM 2.0          : Not detected (/dev/tpm0 missing — enable AMD fTPM in BIOS)"
+    fi
+
+    if [[ "$BOOT_BACKEND" == "systemd-boot" ]]; then
+        echo "[PASS] Bootloader       : systemd-boot"
+    else
+        echo "[TODO] Bootloader       : ${BOOT_BACKEND} (switch to systemd-boot)"
+    fi
+
+    if [[ "$SB_VAL" == "1" ]]; then
+        echo "[PASS] Secure Boot      : Enabled (SecureBoot=1, SetupMode=${SM_VAL:-0})"
+    elif [[ "$SM_VAL" == "1" ]]; then
+        echo "[TODO] Secure Boot      : Setup Mode active (SecureBoot=0, SetupMode=1 — run Omarchy Secure Boot wizard)"
+    elif [[ "$SB_VAL" == "0" ]]; then
+        echo "[TODO] Secure Boot      : Disabled (SecureBoot=0, SetupMode=${SM_VAL:-0})"
+    else
+        echo "[WARN] Secure Boot      : Unable to read EFI SecureBoot variables"
+    fi
+
+    if [[ -n "$SB_STATUS_OUT" ]]; then
+        echo "[INFO] omarchy-boot-secure : ${SB_PASS_COUNT} PASS, ${SB_FAIL_COUNT} FAIL (2 ESP checks need sudo)"
+    fi
+
+    if [[ -n "$EFI_OUT" ]]; then
+        echo "[INFO] UEFI BootOrder   : ${BOOT_ORDER:-unknown} (Omarchy=${OMARCHY_BOOT_ID:-none}, Windows=${WINDOWS_BOOT_ID:-none})"
+        if [[ -n "$OMARCHY_BOOT_ID" && "$OMARCHY_FIRST" -eq 0 ]]; then
+            echo "[WARN] BootOrder        : Omarchy Boot (${OMARCHY_BOOT_ID}) is not #1"
+        fi
+    else
+        echo "[INFO] UEFI BootOrder   : Unavailable in current environment"
+    fi
+
+    if (( LIMINE_HOOK_PRESENT )) && [[ "$BOOT_BACKEND" == "systemd-boot" ]]; then
+        echo "[WARN] Legacy Limine    : /etc/pacman.d/hooks/99-limine-fallback.hook still present"
+    else
+        echo "[PASS] Legacy Limine    : Clean"
+    fi
+
+    echo ""
+    local next_stage
+    next_stage="$(determine_next_stage)"
+    case "$next_stage" in
+        install-menu)
+            echo "Next step: Run 'omarchy-laptop-secure-boot install-menu' (or 'omarchy-laptop-secure-boot next')."
+            ;;
+        bios-tpm)
+            echo "Next step: Enable AMD fTPM 2.0 in ASUS ROG BIOS (run 'omarchy-laptop-secure-boot next' for exact steps)."
+            ;;
+        boot-switch)
+            echo "Next step: Switch Limine -> systemd-boot with 'sudo omarchy-boot-switch' (or 'omarchy-laptop-secure-boot next')."
+            ;;
+        secure-boot)
+            echo "Next step: Run Omarchy Secure Boot wizard ('omarchy-setup-security-secure-boot' or 'omarchy-laptop-secure-boot next')."
+            ;;
+        finalize)
+            echo "Next step: Run 'omarchy-laptop-secure-boot finalize' to finish BootOrder/Windows/cleanup."
+            ;;
+        done)
+            echo "All stages look complete! Run 'sudo omarchy-boot-secure status' to confirm 14/14 PASS."
+            ;;
+    esac
+}
+
+cmd_install_menu() {
+    mkdir -p "$(dirname "$MENU_DEST")" "$LOCAL_BIN"
+
+    if [[ ! -f "$MENU_SRC" ]]; then
+        echo "Error: Source menu file not found at $MENU_SRC" >&2
+        exit 1
+    fi
+
+    if [[ -f "$MENU_DEST" ]] && ! cmp -s "$MENU_SRC" "$MENU_DEST"; then
+        local backup="${MENU_DEST}.bak.$(date +%s)"
+        cp -a "$MENU_DEST" "$backup"
+        echo "Backed up existing menu extension -> $backup"
+    fi
+    cp -a "$MENU_SRC" "$MENU_DEST"
+    echo "Installed menu extension -> $MENU_DEST"
+
+    local s
+    for s in omarchy-reboot-windows omarchy-sync-windows-efi omarchy-laptop-secure-boot; do
+        if [[ -f "$DOTFILES_DIR/shortcuts/scripts/$s" ]]; then
+            cp -a "$DOTFILES_DIR/shortcuts/scripts/$s" "$LOCAL_BIN/$s"
+            chmod 0755 "$LOCAL_BIN/$s"
+            echo "Installed helper -> $LOCAL_BIN/$s"
+        fi
+    done
+
+    echo "Done! Omarchy Menu hot-reloads on save (run 'omarchy-shell restart' if Reboot to BIOS doesn't appear right away)."
+}
+
+cmd_finalize() {
+    local auto_yes=0
+    if [[ "${1:-}" == "--yes" ]]; then
+        auto_yes=1
+    fi
+
+    collect_state
+    echo "=== Finalizing Secure Boot & Dual-Boot ==="
+
+    echo "1) Running full root Secure Boot check (sudo omarchy-boot-secure status)..."
+    sudo omarchy-boot-secure status || true
+    echo ""
+
+    if [[ -n "$WINDOWS_BOOT_ID" ]]; then
+        echo "2) Windows Boot Manager detected (Boot${WINDOWS_BOOT_ID})."
+        if [[ -x "$LOCAL_BIN/omarchy-sync-windows-efi" ]]; then
+            "$LOCAL_BIN/omarchy-sync-windows-efi" --dry-run || true
+            if (( auto_yes )) || confirm "Sync Windows EFI into /boot/EFI/Microsoft now?"; then
+                sudo "$LOCAL_BIN/omarchy-sync-windows-efi"
+            fi
+        fi
+        echo ""
+    else
+        echo "2) No Windows Boot Manager detected in UEFI; skipping Windows EFI sync."
+        echo ""
+    fi
+
+    if [[ -n "$OMARCHY_BOOT_ID" && "$OMARCHY_FIRST" -eq 0 && -n "$BOOT_ORDER" ]]; then
+        local new_order="$OMARCHY_BOOT_ID"
+        local IFS=',' entry
+        read -ra entries <<< "$BOOT_ORDER"
+        for entry in "${entries[@]}"; do
+            [[ -z "$entry" || "$entry" == "$OMARCHY_BOOT_ID" ]] && continue
+            new_order="${new_order},${entry}"
+        done
+        echo "3) Current BootOrder is $BOOT_ORDER (Omarchy Boot $OMARCHY_BOOT_ID is not #1)."
+        if (( auto_yes )) || confirm "Set BootOrder to $new_order?"; then
+            sudo efibootmgr -o "$new_order"
+        fi
+        echo ""
+    else
+        echo "3) UEFI BootOrder OK (${BOOT_ORDER:-n/a})."
+        echo ""
+    fi
+
+    if (( LIMINE_HOOK_PRESENT )) && [[ "$BOOT_BACKEND" == "systemd-boot" ]]; then
+        echo "4) Legacy /etc/pacman.d/hooks/99-limine-fallback.hook found."
+        if (( auto_yes )) || confirm "Remove stale 99-limine-fallback.hook?"; then
+            sudo rm -f /etc/pacman.d/hooks/99-limine-fallback.hook
+            echo "Removed /etc/pacman.d/hooks/99-limine-fallback.hook"
+        fi
+    else
+        echo "4) No stale Limine pacman hook found."
+    fi
+}
+
+cmd_next() {
+    collect_state
+    local stage
+    stage="$(determine_next_stage)"
+
+    case "$stage" in
+        install-menu)
+            echo "Stage 0: Install Omarchy System menu entries (Reboot to BIOS + Reboot to Windows) & helpers."
+            if confirm "Install menu entries and helper scripts now?"; then
+                cmd_install_menu
+            fi
+            ;;
+        bios-tpm)
+            cat << 'EOF'
+Stage 1: Enable AMD fTPM 2.0 in ASUS ROG Flow X13 BIOS (keep Secure Boot OFF)
+  1. Reboot into BIOS (Omarchy Menu -> System -> Reboot to BIOS, or press F2 at POST).
+  2. Press F7 for Advanced Mode.
+  3. Advanced -> AMD fTPM configuration -> AMD fTPM switch: Enabled (or AMD CPU fTPM).
+     (Also check Advanced -> Trusted Computing -> Security Device Support: Enabled.)
+  4. Press F10 (Save & Exit -> Ok), then run 'omarchy-laptop-secure-boot' back in Omarchy.
+EOF
+            if confirm "Reboot into BIOS firmware setup now?"; then
+                exec omarchy-system firmware
+            fi
+            ;;
+        boot-switch)
+            echo "Stage 2: Switch bootloader from ${BOOT_BACKEND} to systemd-boot."
+            echo "This performs staged reboots (trial -> promoted -> active)."
+            if confirm "Run 'sudo omarchy-boot-switch' now?"; then
+                exec sudo omarchy-boot-switch
+            fi
+            ;;
+        secure-boot)
+            cat << 'EOF'
+Stage 3: Enable Secure Boot via Omarchy's Wizard
+  When the wizard asks for Setup Mode in ASUS ROG BIOS:
+    1. Enter BIOS (F2 or Reboot to BIOS) -> press F7 (Advanced Mode) -> Boot -> Secure Boot.
+    2. Keep Secure Boot Control: Disabled for this boot; OS Type: Windows UEFI mode (or Custom).
+    3. Key Management -> Clear Secure Boot keys / Delete all Secure Boot variables -> Yes.
+       (If asked to reset/proceed without saving, choose No so changes persist.)
+    4. Press F10 (Save & Exit -> Ok) back into Omarchy.
+  The wizard will enroll Omarchy CA + Microsoft keys, then ask you to enable Secure Boot Control.
+EOF
+            if confirm "Launch 'omarchy-setup-security-secure-boot' now?"; then
+                exec omarchy-setup-security-secure-boot
+            fi
+            ;;
+        finalize)
+            cmd_finalize
+            ;;
+        done)
+            echo "All stages are already complete! Running status check:"
+            cmd_status
+            ;;
+    esac
+}
+
+cmd_guide() {
+    if [[ ! -f "$GUIDE_PATH" ]]; then
+        echo "Guide not found at $GUIDE_PATH" >&2
+        exit 1
+    fi
+    if command -v glow >/dev/null 2>&1; then
+        glow -p "$GUIDE_PATH"
+    elif command -v bat >/dev/null 2>&1; then
+        bat "$GUIDE_PATH"
+    elif command -v less >/dev/null 2>&1; then
+        less -R "$GUIDE_PATH"
+    else
+        cat "$GUIDE_PATH"
+    fi
+}
+
+case "${1:-status}" in
+    status)
+        cmd_status
+        ;;
+    install-menu)
+        cmd_install_menu
+        ;;
+    next)
+        cmd_next
+        ;;
+    finalize)
+        shift || true
+        cmd_finalize "${1:-}"
+        ;;
+    guide)
+        cmd_guide
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    *)
+        echo "Unknown command: $1" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

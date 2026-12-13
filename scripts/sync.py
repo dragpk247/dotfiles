@@ -170,6 +170,7 @@ def sync_shortcuts():
         "asus-nvidia-rtd3",
         "omarchy-reboot-windows",
         "omarchy-sync-windows-efi",
+        "omarchy-laptop-secure-boot",
         "gpu-profile-switch"
     ])
 

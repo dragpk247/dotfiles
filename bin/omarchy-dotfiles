@@ -146,6 +146,9 @@ if sc:
                 asus-win-lock
                 asus-nvidia-rtd3
                 gpu-profile-switch
+                omarchy-reboot-windows
+                omarchy-sync-windows-efi
+                omarchy-laptop-secure-boot
             )
             SCRIPTS_TO_COPY=()
             for s in "${LAPTOP_SCRIPTS[@]}"; do
@@ -158,7 +161,7 @@ if sc:
             if (( ${#SCRIPTS_TO_COPY[@]} > 0 )); then
                 echo "==> Syncing ${#SCRIPTS_TO_COPY[@]} helper scripts to ${TARGET}:~/.local/bin/..."
                 scp -q "${SCRIPTS_TO_COPY[@]}" "${TARGET}:~/.local/bin/"
-                ssh -o BatchMode=yes "$TARGET" "chmod +x ~/.local/bin/asus-* ~/.local/bin/omarchy-*idle-sleep* ~/.local/bin/gpu-profile-switch 2>/dev/null || true"
+                ssh -o BatchMode=yes "$TARGET" "chmod +x ~/.local/bin/asus-* ~/.local/bin/omarchy-*idle-sleep* ~/.local/bin/omarchy-reboot-windows ~/.local/bin/omarchy-sync-windows-efi ~/.local/bin/omarchy-laptop-secure-boot ~/.local/bin/gpu-profile-switch 2>/dev/null || true"
             fi
 
             XKB_SRC="$DOTFILES_DIR/.config/xkb"
@@ -166,6 +169,20 @@ if sc:
                 echo "==> Syncing user XKB rules to ${TARGET}:~/.config/xkb/..."
                 ssh -o BatchMode=yes "$TARGET" "mkdir -p ~/.config/xkb"
                 rsync -az "$XKB_SRC/" "${TARGET}:~/.config/xkb/"
+            fi
+
+            MENU_EXT_SRC="$DOTFILES_DIR/omarchy/extensions/omarchy-menu.jsonc"
+            if [[ -f "$MENU_EXT_SRC" ]]; then
+                echo "==> Syncing Omarchy menu extensions to ${TARGET}:~/.config/omarchy/extensions/..."
+                ssh -o BatchMode=yes "$TARGET" "mkdir -p ~/.config/omarchy/extensions"
+                scp -q "$MENU_EXT_SRC" "${TARGET}:~/.config/omarchy/extensions/omarchy-menu.jsonc"
+            fi
+
+            GUIDE_SRC="$DOTFILES_DIR/docs/laptop-secure-boot-tpm2-guide.md"
+            if [[ -f "$GUIDE_SRC" ]]; then
+                echo "==> Syncing Secure Boot & TPM 2.0 guide to ${TARGET}:~/dotfiles/docs/..."
+                ssh -o BatchMode=yes "$TARGET" "mkdir -p ~/dotfiles/docs"
+                scp -q "$GUIDE_SRC" "${TARGET}:~/dotfiles/docs/laptop-secure-boot-tpm2-guide.md"
             fi
 
             if (( DEPLOY_LAYOUT )); then
