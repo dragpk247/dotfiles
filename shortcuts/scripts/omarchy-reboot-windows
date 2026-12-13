@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# omarchy-reboot-windows: One-shot reboot into Windows Boot Manager via UEFI BootNext
+set -euo pipefail
+
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then
+    DRY_RUN=1
+elif [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: $(basename "$0") [--dry-run]"
+    exit 0
+fi
+
+notify_err() {
+    local msg="$1"
+    echo "omarchy-reboot-windows: $msg" >&2
+    if command -v omarchy-notification-send >/dev/null 2>&1; then
+        omarchy-notification-send -g "󰍲" "Reboot to Windows Failed" "$msg" 2>/dev/null || true
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "Reboot to Windows Failed" "$msg" 2>/dev/null || true
+    fi
+}
+
+if ! command -v efibootmgr >/dev/null 2>&1; then
+    notify_err "efibootmgr is not installed."
+    exit 1
+fi
+
+BOOT_NUM="$(efibootmgr 2>/dev/null | grep -i 'Windows Boot Manager' | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | head -n1 || true)"
+
+if [[ -z "$BOOT_NUM" ]]; then
+    notify_err "Windows Boot Manager entry not found in UEFI firmware."
+    exit 1
+fi
+
+if (( DRY_RUN )); then
+    echo "Detected Windows Boot Manager: Boot${BOOT_NUM}"
+    exit 0
+fi
+
+if (( EUID == 0 )); then
+    efibootmgr --bootnext "$BOOT_NUM" >/dev/null
+else
+    if ! pkexec efibootmgr --bootnext "$BOOT_NUM" >/dev/null; then
+        notify_err "Authorization failed or canceled."
+        exit 1
+    fi
+fi
+
+if command -v omarchy-system >/dev/null 2>&1; then
+    exec omarchy-system reboot
+else
+    exec systemctl reboot
+fi

@@ -156,7 +156,21 @@ def sync_shortcuts():
         "omarchy-kill-agent",
         "omarchy-workflow",
         "omarchy-touch-menu",
-        "revert-dev-agents-unification"
+        "revert-dev-agents-unification",
+        "revert-laptop-controls",
+        "asus-mode-get",
+        "asus-mode-set",
+        "omarchy-idle-sleep-get",
+        "omarchy-set-idle-sleep",
+        "asus-profile-toggle",
+        "asus-battery-toggle",
+        "asus-kbd-sync",
+        "asus-kbd-menu",
+        "asus-win-lock",
+        "asus-nvidia-rtd3",
+        "omarchy-reboot-windows",
+        "omarchy-sync-windows-efi",
+        "gpu-profile-switch"
     ])
 
     copied_scripts = []

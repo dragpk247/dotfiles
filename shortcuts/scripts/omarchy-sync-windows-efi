@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# omarchy-sync-windows-efi: Mirror Windows EFI/Microsoft onto /boot/EFI/Microsoft for systemd-boot
+set -euo pipefail
+
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then
+    DRY_RUN=1
+elif [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    echo "Usage: sudo $(basename "$0") [--dry-run]"
+    exit 0
+fi
+
+if ! command -v efibootmgr >/dev/null 2>&1; then
+    echo "omarchy-sync-windows-efi: efibootmgr is not installed." >&2
+    exit 1
+fi
+
+WIN_LINE="$(efibootmgr -v 2>/dev/null | grep -i 'Windows Boot Manager' | head -n1 || true)"
+if [[ -z "$WIN_LINE" ]]; then
+    echo "omarchy-sync-windows-efi: Windows Boot Manager not found in efibootmgr -v." >&2
+    exit 1
+fi
+
+PARTUUID="$(printf '%s\n' "$WIN_LINE" | grep -oiE 'HD\([0-9]+,GPT,[0-9a-f-]+' | head -n1 | cut -d, -f3 | tr '[:upper:]' '[:lower:]' || true)"
+if [[ -z "$PARTUUID" ]]; then
+    echo "omarchy-sync-windows-efi: Could not parse Windows ESP PARTUUID from: $WIN_LINE" >&2
+    exit 1
+fi
+
+WIN_PART="/dev/disk/by-partuuid/$PARTUUID"
+if [[ ! -e "$WIN_PART" ]]; then
+    echo "omarchy-sync-windows-efi: Windows ESP partition does not exist: $WIN_PART" >&2
+    exit 1
+fi
+
+WIN_DEV="$(readlink -f "$WIN_PART")"
+BOOT_DEV="$(findmnt -no SOURCE /boot 2>/dev/null || true)"
+if [[ -n "$BOOT_DEV" ]]; then
+    BOOT_DEV="$(readlink -f "$BOOT_DEV")"
+fi
+
+if [[ -n "$BOOT_DEV" && "$WIN_DEV" == "$BOOT_DEV" ]]; then
+    echo "omarchy-sync-windows-efi: Windows ESP ($WIN_DEV) is already mounted at /boot; nothing to sync." >&2
+    exit 1
+fi
+
+if (( DRY_RUN )); then
+    echo "Windows ESP PARTUUID : $PARTUUID"
+    echo "Windows ESP device   : $WIN_DEV"
+    echo "Target /boot device  : ${BOOT_DEV:-unknown}"
+    echo "Ready to mirror EFI/Microsoft -> /boot/EFI/Microsoft (run with sudo after systemd-boot switch)."
+    exit 0
+fi
+
+if (( EUID != 0 )); then
+    echo "Run with sudo: sudo $(basename "$0")" >&2
+    exit 1
+fi
+
+MNT="$(mktemp -d /tmp/omarchy-win-esp.XXXXXX)"
+cleanup() {
+    if mountpoint -q "$MNT" 2>/dev/null; then
+        umount "$MNT" || true
+    fi
+    rmdir "$MNT" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+mount -o ro "$WIN_DEV" "$MNT"
+
+SRC_DIR="$MNT/EFI/Microsoft"
+if [[ ! -f "$SRC_DIR/Boot/bootmgfw.efi" ]]; then
+    echo "omarchy-sync-windows-efi: $SRC_DIR/Boot/bootmgfw.efi not found on $WIN_DEV." >&2
+    exit 1
+fi
+
+mkdir -p /boot/EFI/Microsoft
+if command -v rsync >/dev/null 2>&1; then
+    rsync -a --delete "$SRC_DIR/" /boot/EFI/Microsoft/
+else
+    rm -rf /boot/EFI/Microsoft
+    cp -a "$SRC_DIR" /boot/EFI/Microsoft
+fi
+
+if [[ ! -f /boot/EFI/Microsoft/Boot/bootmgfw.efi ]]; then
+    echo "omarchy-sync-windows-efi: verification failed (/boot/EFI/Microsoft/Boot/bootmgfw.efi missing)." >&2
+    exit 1
+fi
+
+echo "Synced EFI/Microsoft from $WIN_DEV -> /boot/EFI/Microsoft"

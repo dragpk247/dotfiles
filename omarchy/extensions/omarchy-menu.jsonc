@@ -93,5 +93,22 @@
     "description": "Open Dizzie system update checker and installer",
     "aliases": ["dizzie", "updater", "updates"],
     "action": "omarchy-shell shell toggle dizziee.system-updates"
+  },
+
+  // Show "Reboot to BIOS" (system.firmware) directly in System instead of hiding it behind Alt
+  "system.reboot": {
+    "icon": "󰜉",
+    "label": "Reboot",
+    "action": "omarchy-system reboot"
+  },
+
+  // One-shot reboot into Windows Boot Manager via UEFI BootNext
+  "system.reboot-windows": {
+    "icon": "󰍲",
+    "label": "Reboot to Windows",
+    "description": "Restart once into Windows Boot Manager (returns to Omarchy on next reboot)",
+    "aliases": ["windows", "win", "dualboot", "boot windows"],
+    "when": "efibootmgr 2>/dev/null | grep -qi 'Windows Boot Manager'",
+    "action": "omarchy-reboot-windows"
   }
 }
