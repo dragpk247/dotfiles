@@ -35,6 +35,7 @@ o.bind("SUPER + U", "Dizzie System Updates", { panel = "dizziee.system-updates" 
 o.bind("SUPER + ALT + P", "Fuzzy project workspace switcher", "project-switcher")
 o.bind("SUPER + ALT + W", "Dev Workflows & Tool Stacks", "omarchy-workflow-menu")
 o.bind("SUPER + ALT + H", "Launch HexaCore 6-Workspace Workflow", "workflow-hexacore")
+o.bind("SUPER + CTRL + ALT + L", "Laptop Controls", { panel = "user.laptop-controls" })
 
 -- AI Agent Shortcuts
 o.rebind("SUPER + A", "Antigravity CLI", "omarchy-launch-or-focus agy 'kitty --class agy --title agy -e agy'")

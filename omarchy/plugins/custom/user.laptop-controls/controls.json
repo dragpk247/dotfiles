@@ -1,0 +1,256 @@
+{
+  "title": "Laptop Controls",
+  "sections": [
+    {
+      "id": "presets",
+      "title": "PRESETS",
+      "type": "actions",
+      "enabled": true,
+      "items": [
+        {
+          "id": "desk",
+          "label": "Desk",
+          "icon": "\udb81\udfc0",
+          "enabled": true,
+          "cmd": "asus-mode-set laptop || true; asus-battery-toggle 80 || true; asus-profile-toggle Balanced || true; omarchy-set-idle-sleep 4h || true; omarchy-notification-send -g \"\udb81\udfc0\" \"Preset: Desk\" \"Laptop \u00b7 80% \u00b7 Balanced \u00b7 4h sleep\" 2>/dev/null || true",
+          "closeOnRun": false
+        },
+        {
+          "id": "travel",
+          "label": "Travel",
+          "icon": "\udb80\udc79",
+          "enabled": true,
+          "cmd": "asus-mode-set laptop || true; asus-battery-toggle 100 || true; asus-profile-toggle Quiet || true; asus-kbd-sync off >/dev/null 2>&1 || true; omarchy-set-idle-sleep 1h || true; omarchy-notification-send -g \"\udb80\udc79\" \"Preset: Travel\" \"Laptop \u00b7 100% \u00b7 Quiet \u00b7 1h sleep\" 2>/dev/null || true",
+          "closeOnRun": false
+        },
+        {
+          "id": "tablet",
+          "label": "Tablet",
+          "icon": "\udb81\udcf7",
+          "enabled": true,
+          "cmd": "asus-mode-set tablet || true; [ -f \"$HOME/.local/state/omarchy/toggles/hypr/touchscreen-disabled-name\" ] && omarchy-toggle-touchscreen || true; asus-kbd-sync off >/dev/null 2>&1 || true; omarchy-notification-send -g \"\udb81\udcf7\" \"Preset: Tablet\" \"Tablet mode \u00b7 Touch ON \u00b7 Kbd Light OFF\" 2>/dev/null || true",
+          "closeOnRun": false
+        }
+      ]
+    },
+    {
+      "id": "mode",
+      "title": "MODE & ORIENTATION",
+      "type": "pills",
+      "enabled": true,
+      "getCmd": "asus-mode-get",
+      "setCmd": "asus-mode-set {value}",
+      "fallback": "laptop",
+      "options": [
+        {
+          "value": "laptop",
+          "label": "\udb80\udf22 Laptop",
+          "enabled": true
+        },
+        {
+          "value": "tent",
+          "label": "\udb80\ude3a Tent",
+          "enabled": true
+        },
+        {
+          "value": "tablet",
+          "label": "\udb81\udcf7 Tablet",
+          "enabled": true
+        },
+        {
+          "value": "portrait",
+          "label": "\udb80\udd9f Portrait",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "idlesleep",
+      "title": "IDLE SLEEP",
+      "type": "pills",
+      "enabled": true,
+      "getCmd": "omarchy-idle-sleep-get",
+      "setCmd": "omarchy-set-idle-sleep {value}",
+      "fallback": "4h",
+      "options": [
+        {
+          "value": "1h",
+          "label": "1h",
+          "enabled": true
+        },
+        {
+          "value": "2h",
+          "label": "2h",
+          "enabled": true
+        },
+        {
+          "value": "4h",
+          "label": "4h",
+          "enabled": true
+        },
+        {
+          "value": "Never",
+          "label": "Never",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "inputs",
+      "title": "INPUT & KEYBOARD",
+      "type": "toggles",
+      "enabled": true,
+      "items": [
+        {
+          "id": "touchscreen",
+          "label": "Touchscreen",
+          "iconOn": "\udb81\udf41",
+          "iconOff": "\udb81\udf42",
+          "enabled": true,
+          "getCmd": "[ -f \"$HOME/.local/state/omarchy/toggles/hypr/touchscreen-disabled-name\" ] && echo off || echo on",
+          "toggleCmd": "omarchy-toggle-touchscreen"
+        },
+        {
+          "id": "touchpad",
+          "label": "Touchpad",
+          "iconOn": "\udb81\udff8",
+          "iconOff": "\udb82\udd33",
+          "enabled": true,
+          "getCmd": "[ -f \"$HOME/.local/state/omarchy/toggles/hypr/touchpad-disabled-name\" ] && echo off || echo on",
+          "toggleCmd": "omarchy-toggle-touchpad"
+        },
+        {
+          "id": "kbd_backlight",
+          "label": "Kbd Light",
+          "iconOn": "\uf11c",
+          "iconOff": "\uf11c",
+          "enabled": true,
+          "getCmd": "[ \"$(brightnessctl --device='asus::kbd_backlight' get 2>/dev/null || echo 0)\" -gt 0 ] && echo on || echo off",
+          "toggleCmd": "asus-kbd-sync toggle"
+        },
+        {
+          "id": "win_lock",
+          "label": "Win Lock",
+          "iconOn": "\udb80\udf3e",
+          "iconOff": "\udb80\udf3f",
+          "enabled": true,
+          "getCmd": "asus-win-lock status",
+          "toggleCmd": "asus-win-lock toggle"
+        }
+      ]
+    },
+    {
+      "id": "fan_profile",
+      "title": "ROG FAN PROFILE",
+      "type": "pills",
+      "enabled": true,
+      "getCmd": "asusctl profile get 2>/dev/null | grep 'Active profile' | cut -d: -f2 | xargs || true",
+      "setCmd": "asus-profile-toggle {value}",
+      "fallback": "N/A",
+      "options": [
+        {
+          "value": "Quiet",
+          "label": "\udb80\udf2a Quiet",
+          "enabled": true
+        },
+        {
+          "value": "Balanced",
+          "label": "\udb83\udf85 Balanced",
+          "enabled": true
+        },
+        {
+          "value": "Performance",
+          "label": "\udb81\udcc5 Perf",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "gpu",
+      "title": "GPU MODE",
+      "type": "pills",
+      "enabled": true,
+      "confirm": true,
+      "getCmd": "supergfxctl -g 2>/dev/null | tr '[:upper:]' '[:lower:]' || true",
+      "setCmd": "gpu-profile-switch {value}",
+      "fallback": "N/A",
+      "options": [
+        {
+          "value": "integrated",
+          "label": "\udb82\udcaf Integrated",
+          "enabled": true
+        },
+        {
+          "value": "hybrid",
+          "label": "\udb82\udcae Hybrid",
+          "enabled": true
+        }
+      ],
+      "extraToggle": {
+        "id": "nvidia_rtd3",
+        "label": "RTD3",
+        "iconOn": "󰒲",
+        "iconOff": "󰒳",
+        "enabled": true,
+        "noOptimistic": true,
+        "tooltip": "NVIDIA RTD3 dynamic power management (D3cold ~0W when idle in Hybrid mode)",
+        "getCmd": "asus-nvidia-rtd3 status",
+        "toggleCmd": "asus-nvidia-rtd3 toggle"
+      }
+    },
+    {
+      "id": "battery_limit",
+      "title": "BATTERY CHARGE LIMIT",
+      "type": "pills",
+      "enabled": true,
+      "getCmd": "asusctl battery info 2>/dev/null | grep -oE '[0-9]+' | head -n1 || true",
+      "setCmd": "asus-battery-toggle {value}",
+      "fallback": "N/A",
+      "options": [
+        {
+          "value": "80",
+          "label": "\udb81\udc83 Desk 80%",
+          "enabled": true
+        },
+        {
+          "value": "100",
+          "label": "\udb80\udc79 Travel 100%",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "actions",
+      "title": "QUICK ACTIONS",
+      "type": "actions",
+      "enabled": true,
+      "items": [
+        {
+          "id": "kbd_schedule",
+          "label": "Kbd Schedule",
+          "icon": "\uf11c",
+          "enabled": true,
+          "cmd": "asus-kbd-menu",
+          "closeOnRun": true
+        },
+        {
+          "id": "push_laptop",
+          "label": "Push Laptop",
+          "icon": "\udb81\udc53",
+          "enabled": true,
+          "onlyHost": "desktop",
+          "cmd": "xdg-terminal-exec --app-id=org.omarchy.terminal bash -lc 'omarchy-dotfiles push-laptop; echo; read -n 1 -s -r -p \"Press any key to close...\"'",
+          "closeOnRun": true
+        },
+        {
+          "id": "edit_controls",
+          "label": "Edit Controls",
+          "icon": "\udb81\udc93",
+          "enabled": true,
+          "cmd": "omarchy-launch-editor \"$HOME/.config/omarchy/plugins/user.laptop-controls/controls.json\"",
+          "closeOnRun": true
+        }
+      ]
+    }
+  ]
+}

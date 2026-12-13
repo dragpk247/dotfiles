@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "user.laptop-controls",
+  "name": "Laptop Controls",
+  "version": "1.2.0",
+  "author": "jpi",
+  "description": "Unified ASUS ROG Flow X13 hardware controls (mode, idle sleep, touch/keyboard, fan profile, GPU, battery limit)",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Laptop Controls",
+    "description": "Unified ASUS ROG Flow X13 hardware controls",
+    "category": "Hardware",
+    "defaultSection": "right",
+    "allowMultiple": false
+  }
+}

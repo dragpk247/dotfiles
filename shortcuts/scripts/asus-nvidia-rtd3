@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# asus-nvidia-rtd3: Enable or disable NVIDIA RTD3 dynamic power management (D3cold)
+set -euo pipefail
+
+CONF="/etc/modprobe.d/90-nvidia-rtd3.conf"
+NVIDIA_CONF="/etc/modprobe.d/nvidia.conf"
+
+notify_state() {
+    local icon="$1"
+    local title="$2"
+    local body="$3"
+    if command -v omarchy-notification-send >/dev/null 2>&1; then
+        omarchy-notification-send -g "$icon" "$title" "$body" 2>/dev/null || true
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "$title" "$body" 2>/dev/null || true
+    fi
+}
+
+is_enabled() {
+    if [[ -f "$CONF" ]] && grep -qE 'NVreg_DynamicPowerManagement=0x02' "$CONF" 2>/dev/null; then
+        return 0
+    fi
+    if [[ -f "$NVIDIA_CONF" ]] && grep -qE 'NVreg_DynamicPowerManagement=0x02' "$NVIDIA_CONF" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+do_enable() {
+    pkexec sh -c 'printf "options nvidia NVreg_DynamicPowerManagement=0x02\n" > /etc/modprobe.d/90-nvidia-rtd3.conf'
+    notify_state "󰒲" "NVIDIA RTD3 Enabled" "D3cold power management enabled (applies on next Hybrid load / reboot)."
+}
+
+do_disable() {
+    pkexec rm -f "$CONF"
+    notify_state "󰒳" "NVIDIA RTD3 Disabled" "Removed $CONF (applies on next Hybrid load / reboot)."
+}
+
+ACTION="${1:-toggle}"
+case "$ACTION" in
+    status)
+        if is_enabled; then
+            echo "on"
+        else
+            echo "off"
+        fi
+        ;;
+    enable|on)
+        do_enable
+        ;;
+    disable|off)
+        do_disable
+        ;;
+    toggle)
+        if is_enabled; then
+            do_disable
+        else
+            do_enable
+        fi
+        ;;
+    *)
+        echo "Usage: $(basename "$0") [status|enable|disable|toggle]" >&2
+        exit 1
+        ;;
+esac

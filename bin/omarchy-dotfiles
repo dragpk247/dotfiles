@@ -14,17 +14,25 @@ Commands:
   install           Restore / install plugins, shell config, and HexaCore from dotfiles
   status            Show dotfiles git status and tracked plugins summary
   push              Push dotfiles changes to remote Git repository
+  push-laptop       Validate, mirror, and deploy user.laptop-controls (+ helpers) to laptop
 
 Options for sync:
   -m, --message     Custom git commit message
   --no-commit       Sync files without making a git commit
   --push            Push to remote after committing
 
+Options for push-laptop:
+  --layout          Also deploy omarchy/layouts/shell.laptop.json to laptop shell.json
+  --restart         Restart omarchy-shell on the laptop after syncing
+  --git             Also commit and push ~/dotfiles to remote git
+
 Examples:
   omarchy-dotfiles sync
   omarchy-dotfiles sync -m "Added my new custom plugin"
   omarchy-dotfiles status
   omarchy-dotfiles install
+  omarchy-dotfiles push-laptop
+  omarchy-dotfiles push-laptop --layout --git
 EOF
 }
 
@@ -66,6 +74,162 @@ if sc:
     push)
         echo "==> Pushing dotfiles to remote..."
         git -C "$DOTFILES_DIR" push
+        ;;
+    push-laptop)
+        shift
+        DEPLOY_LAYOUT=0
+        DO_RESTART=0
+        DO_GIT=0
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --layout) DEPLOY_LAYOUT=1 ;;
+                --restart) DO_RESTART=1 ;;
+                --git) DO_GIT=1 ;;
+                -h|--help)
+                    echo "Usage: omarchy-dotfiles push-laptop [--layout] [--restart] [--git]"
+                    exit 0
+                    ;;
+                *)
+                    echo "Error: Unknown option '$1' for push-laptop" >&2
+                    exit 1
+                    ;;
+            esac
+            shift
+        done
+
+        PLUGIN_SRC="$HOME/.config/omarchy/plugins/user.laptop-controls"
+        PLUGIN_DOTFILES="$DOTFILES_DIR/omarchy/plugins/custom/user.laptop-controls"
+
+        if [[ ! -d "$PLUGIN_SRC" ]]; then
+            echo "Error: $PLUGIN_SRC not found." >&2
+            exit 1
+        fi
+
+        if command -v omarchy-plugin-validate >/dev/null 2>&1; then
+            echo "==> Validating user.laptop-controls..."
+            omarchy-plugin-validate "$PLUGIN_SRC"
+        fi
+
+        echo "==> Mirroring user.laptop-controls into dotfiles..."
+        mkdir -p "$PLUGIN_DOTFILES"
+        rsync -a --delete --exclude '.git' "$PLUGIN_SRC/" "$PLUGIN_DOTFILES/"
+
+        OMNI_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/omni/config.env"
+        if [[ ! -f "$OMNI_ENV" ]]; then
+            echo "Error: $OMNI_ENV not found. Copy $DOTFILES_DIR/config.env.example to $OMNI_ENV and set LAPTOP_USER / LAPTOP_IP." >&2
+            exit 1
+        fi
+        # shellcheck disable=SC1090
+        source "$OMNI_ENV"
+
+        if [[ -z "${LAPTOP_USER:-}" || -z "${LAPTOP_IP:-}" ]]; then
+            echo "Error: LAPTOP_USER or LAPTOP_IP is unset in $OMNI_ENV." >&2
+            exit 1
+        fi
+
+        TARGET="${LAPTOP_USER}@${LAPTOP_IP}"
+        echo "==> Checking SSH connectivity to $TARGET..."
+        if ssh -o BatchMode=yes -o ConnectTimeout=4 "$TARGET" "true" >/dev/null 2>&1; then
+            echo "==> Syncing user.laptop-controls to $TARGET..."
+            ssh -o BatchMode=yes "$TARGET" "mkdir -p ~/.config/omarchy/plugins/user.laptop-controls ~/.local/bin"
+            rsync -az --delete --exclude '.git' "$PLUGIN_SRC/" "${TARGET}:~/.config/omarchy/plugins/user.laptop-controls/"
+
+            LAPTOP_SCRIPTS=(
+                asus-mode-get
+                asus-mode-set
+                omarchy-idle-sleep-get
+                omarchy-set-idle-sleep
+                asus-profile-toggle
+                asus-battery-toggle
+                asus-kbd-sync
+                asus-kbd-menu
+                asus-win-lock
+                asus-nvidia-rtd3
+                gpu-profile-switch
+            )
+            SCRIPTS_TO_COPY=()
+            for s in "${LAPTOP_SCRIPTS[@]}"; do
+                if [[ -f "$HOME/.local/bin/$s" ]]; then
+                    SCRIPTS_TO_COPY+=("$HOME/.local/bin/$s")
+                elif [[ -f "$DOTFILES_DIR/shortcuts/scripts/$s" ]]; then
+                    SCRIPTS_TO_COPY+=("$DOTFILES_DIR/shortcuts/scripts/$s")
+                fi
+            done
+            if (( ${#SCRIPTS_TO_COPY[@]} > 0 )); then
+                echo "==> Syncing ${#SCRIPTS_TO_COPY[@]} helper scripts to ${TARGET}:~/.local/bin/..."
+                scp -q "${SCRIPTS_TO_COPY[@]}" "${TARGET}:~/.local/bin/"
+                ssh -o BatchMode=yes "$TARGET" "chmod +x ~/.local/bin/asus-* ~/.local/bin/omarchy-*idle-sleep* ~/.local/bin/gpu-profile-switch 2>/dev/null || true"
+            fi
+
+            XKB_SRC="$DOTFILES_DIR/.config/xkb"
+            if [[ -d "$XKB_SRC" ]]; then
+                echo "==> Syncing user XKB rules to ${TARGET}:~/.config/xkb/..."
+                ssh -o BatchMode=yes "$TARGET" "mkdir -p ~/.config/xkb"
+                rsync -az "$XKB_SRC/" "${TARGET}:~/.config/xkb/"
+            fi
+
+            if (( DEPLOY_LAYOUT )); then
+                LAYOUT_SRC="$DOTFILES_DIR/omarchy/layouts/shell.laptop.json"
+                if [[ -f "$LAYOUT_SRC" ]]; then
+                    echo "==> Deploying shell.laptop.json to ${TARGET}:~/.config/omarchy/shell.json..."
+                    ssh -o BatchMode=yes "$TARGET" "cp ~/.config/omarchy/shell.json ~/.config/omarchy/shell.json.bak.\$(date +%s) 2>/dev/null || true"
+                    scp -q "$LAYOUT_SRC" "${TARGET}:~/.config/omarchy/shell.json"
+                fi
+            fi
+
+            echo "==> Updating & reloading Omarchy shell on laptop..."
+            ssh -o BatchMode=yes "$TARGET" bash -s -- "$DO_RESTART" << 'EOF'
+set -euo pipefail
+DO_RESTART="${1:-0}"
+export OMARCHY_PATH="/usr/share/omarchy"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export PATH="/usr/share/omarchy/bin:$HOME/.local/bin:$PATH"
+
+if ! omarchy-shell shell ping >/dev/null 2>&1; then
+    echo "    Note: omarchy-shell is not currently running on laptop; files synced for next login."
+    exit 0
+fi
+
+omarchy-shell shell rescanPlugins >/dev/null
+
+NEWLY_ENABLED=0
+SHELL_JSON="$HOME/.config/omarchy/shell.json"
+if [[ -f "$SHELL_JSON" ]] && ! jq -e 'any(.bar.layout[]?[]?; (.id? // .) == "user.laptop-controls")' "$SHELL_JSON" >/dev/null 2>&1; then
+    echo "    Enabling user.laptop-controls on laptop bar..."
+    if jq -e 'any(.bar.layout[]?[]?; (.id? // .) == "omarchy.monitor")' "$SHELL_JSON" >/dev/null 2>&1; then
+        omarchy-plugin-enable user.laptop-controls --before omarchy.monitor
+    else
+        omarchy-plugin-enable user.laptop-controls --section right
+    fi
+    if jq -e 'any(.bar.layout[]?[]?; (.id? // .) == "jpi.asus")' "$SHELL_JSON" >/dev/null 2>&1; then
+        echo "    Disabling legacy jpi.asus widget..."
+        omarchy-plugin-disable jpi.asus
+    fi
+    NEWLY_ENABLED=1
+fi
+
+if (( DO_RESTART || NEWLY_ENABLED )); then
+    echo "    Restarting omarchy-shell on laptop..."
+    omarchy restart shell
+else
+    omarchy-shell shell reloadPlugins >/dev/null
+fi
+EOF
+            echo "✓ Laptop deployment complete!"
+        else
+            echo "Warning: Laptop ($TARGET) is offline or unreachable over SSH; skipped live push." >&2
+        fi
+
+        if (( DO_GIT )); then
+            echo "==> Committing and pushing dotfiles to git remote..."
+            git -C "$DOTFILES_DIR" add -A
+            if ! git -C "$DOTFILES_DIR" diff --cached --quiet; then
+                git -C "$DOTFILES_DIR" commit -m "chore(laptop-controls): sync unified plugin and laptop layout"
+            else
+                echo "    No dotfiles changes to commit."
+            fi
+            git -C "$DOTFILES_DIR" push
+        fi
         ;;
     -h|--help|help|"")
         usage

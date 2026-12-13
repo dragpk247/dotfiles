@@ -1,0 +1,4 @@
+! include /etc/xkb/rules/evdev
+
+! option = symbols
+  winlock:disable = +winlock(disable)

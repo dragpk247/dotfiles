@@ -1,9 +1,9 @@
 {
   "version": 1,
   "updated_at": "2026-11-06T06:30:08.287478",
-  "total_plugins": 18,
+  "total_plugins": 19,
   "upstream_count": 8,
-  "custom_count": 10,
+  "custom_count": 11,
   "upstream_plugins": [
     {
       "id": "dizziee.auto-wallpaper",
@@ -187,6 +187,16 @@
         "bar-widget"
       ],
       "path": "omarchy/plugins/custom/user.kbd-backlight"
+    },
+    {
+      "id": "user.laptop-controls",
+      "name": "Laptop Controls",
+      "description": "Unified ASUS ROG Flow X13 hardware controls (mode, idle sleep, touch/keyboard, fan profile, GPU, battery limit)",
+      "version": "1.2.0",
+      "kinds": [
+        "bar-widget"
+      ],
+      "path": "omarchy/plugins/custom/user.laptop-controls"
     },
     {
       "id": "user.process-cleaner",

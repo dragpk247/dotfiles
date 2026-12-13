@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# revert-laptop-controls: Reverts user.laptop-controls and bindings.lua to the pre-upgrade snapshot
+set -euo pipefail
+
+BACKUP_POINTER="$HOME/.local/state/omarchy/backups/latest-laptop-controls-backup"
+
+if [[ ! -f "$BACKUP_POINTER" ]]; then
+    notify-send -i dialog-error "Revert Failed" "No previous laptop-controls backup pointer found." 2>/dev/null || true
+    echo "Error: Backup pointer not found at $BACKUP_POINTER" >&2
+    exit 1
+fi
+
+BACKUP_DIR="$(cat "$BACKUP_POINTER")"
+if [[ ! -d "$BACKUP_DIR" ]]; then
+    notify-send -i dialog-error "Revert Failed" "Backup directory $BACKUP_DIR does not exist." 2>/dev/null || true
+    echo "Error: Backup directory not found: $BACKUP_DIR" >&2
+    exit 1
+fi
+
+echo "Restoring laptop-controls from $BACKUP_DIR..."
+
+if [[ -d "$BACKUP_DIR/user.laptop-controls" ]]; then
+    mkdir -p "$HOME/.config/omarchy/plugins/user.laptop-controls"
+    rsync -a --delete "$BACKUP_DIR/user.laptop-controls/" "$HOME/.config/omarchy/plugins/user.laptop-controls/"
+    if [[ -d "$HOME/dotfiles/omarchy/plugins/custom/user.laptop-controls" ]]; then
+        rsync -a --delete "$BACKUP_DIR/user.laptop-controls/" "$HOME/dotfiles/omarchy/plugins/custom/user.laptop-controls/"
+    fi
+fi
+
+if [[ -f "$BACKUP_DIR/bindings.lua" ]]; then
+    cp -a "$BACKUP_DIR/bindings.lua" "$HOME/.config/hypr/bindings.lua"
+    if [[ -d "$HOME/dotfiles/hypr" ]]; then
+        cp -a "$BACKUP_DIR/bindings.lua" "$HOME/dotfiles/hypr/bindings.lua"
+    fi
+fi
+
+if command -v hyprctl >/dev/null 2>&1; then
+    hyprctl reload >/dev/null 2>&1 || true
+fi
+
+if command -v omarchy >/dev/null 2>&1; then
+    omarchy restart shell
+fi
+
+if command -v omarchy-notification-send >/dev/null 2>&1; then
+    omarchy-notification-send -g "󰌢" "Laptop Controls Reverted" "Restored v1.1.0 snapshot and keybindings." 2>/dev/null || true
+else
+    notify-send -i preferences-system "Laptop Controls Reverted" "Restored v1.1.0 snapshot and keybindings." 2>/dev/null || true
+fi
+
+echo "Revert complete!"

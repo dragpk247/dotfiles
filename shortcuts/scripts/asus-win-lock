@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# asus-win-lock: Lock/unlock Left & Right Windows (Super) keys via Omarchy Hyprland toggles
+set -euo pipefail
+
+OPT="winlock:disable"
+TOGGLE_FILE="$HOME/.local/state/omarchy/toggles/hypr/win-lock.lua"
+
+notify_state() {
+    local icon="$1"
+    local title="$2"
+    local body="$3"
+    if command -v omarchy-notification-send >/dev/null 2>&1; then
+        omarchy-notification-send -g "$icon" "$title" "$body" 2>/dev/null || true
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "$title" "$body" 2>/dev/null || true
+    fi
+}
+
+do_lock() {
+    local cur="" next=""
+    cur="$(hyprctl getoption input:kb_options -j 2>/dev/null | jq -r '.str // ""' 2>/dev/null || true)"
+    cur="${cur//[^A-Za-z0-9_:,-]/}"
+    if [[ -z "$cur" || "$cur" == "EMPTY" ]]; then
+        cur="omarchy:shift_caps_compose"
+    fi
+
+    IFS=',' read -ra parts <<< "$cur"
+    local kept=()
+    local p
+    for p in "${parts[@]}"; do
+        [[ -z "$p" || "$p" == "$OPT" ]] && continue
+        kept+=("$p")
+    done
+    kept+=("$OPT")
+    local IFS=','
+    next="${kept[*]}"
+
+    mkdir -p "$(dirname "$TOGGLE_FILE")"
+    cat > "$TOGGLE_FILE" << EOF
+hl.config({
+  input = {
+    kb_options = "$next",
+  },
+})
+EOF
+    hyprctl reload >/dev/null
+    notify_state "󰌾" "Win Key Locked" "Windows / Super key disabled. Click Win Lock in the bar to unlock."
+}
+
+do_unlock() {
+    rm -f "$TOGGLE_FILE"
+    hyprctl reload >/dev/null
+    notify_state "󰌿" "Win Key Unlocked" "Windows / Super key re-enabled."
+}
+
+ACTION="${1:-toggle}"
+case "$ACTION" in
+    status)
+        if [[ -f "$TOGGLE_FILE" ]]; then
+            echo "on"
+        else
+            echo "off"
+        fi
+        ;;
+    lock|on)
+        do_lock
+        ;;
+    unlock|off)
+        do_unlock
+        ;;
+    toggle)
+        if [[ -f "$TOGGLE_FILE" ]]; then
+            do_unlock
+        else
+            do_lock
+        fi
+        ;;
+    *)
+        echo "Usage: $(basename "$0") [status|lock|unlock|toggle]" >&2
+        exit 1
+        ;;
+esac

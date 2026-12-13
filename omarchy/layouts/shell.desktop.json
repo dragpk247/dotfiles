@@ -1,6 +1,6 @@
 {
   "bar": {
-    "background": "none",
+    "background": "opaque",
     "layout": {
       "center": [
         {
@@ -50,7 +50,7 @@
       ],
       "left": [
         {
-          "id": "jpi.menu"
+          "id": "omarchy.menu"
         },
         {
           "id": "omarchy.workspaces"
@@ -79,9 +79,6 @@
           "id": "io.github.diegopluna.argus"
         },
         {
-          "id": "user.apps-menu"
-        },
-        {
           "id": "user.dev-workflows"
         },
         {
@@ -97,22 +94,23 @@
           "id": "omarchy.audio"
         },
         {
-          "id": "jpi.monitor"
+          "id": "user.laptop-controls"
+        },
+        {
+          "id": "omarchy.monitor"
         },
         {
           "id": "omarchy.power",
           "showPercentage": true
         }
-      ]
+      ],
+      "tray": []
     },
     "position": "top"
   },
-  "cloneSourceRestores": [
-    "jpi.menu"
-  ],
-  "disabledPlugins": [
-    "omarchy.menu"
-  ],
+  "dock": {
+    "visibility": "hidden"
+  },
   "idle": {
     "lock": 180,
     "screensaver": 90

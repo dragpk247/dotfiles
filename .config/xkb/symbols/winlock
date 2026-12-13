@@ -1,0 +1,6 @@
+// Disable Left and Right Super (Windows) keys when Win Lock is active.
+partial modifier_keys
+xkb_symbols "disable" {
+  replace key <LWIN> { [ VoidSymbol ] };
+  replace key <RWIN> { [ VoidSymbol ] };
+};

@@ -1,24 +1,17 @@
 {
   "bar": {
-    "background": "glassy",
+    "background": "opaque",
     "layout": {
-      "center": [
+      "center": [],
+      "centerBegin": [
+        {
+          "id": "omarchy.indicators"
+        },
         {
           "format": "ddd HH:mm",
           "formatAlt": "d MMMM 'W'ww yyyy",
           "id": "omarchy.clock",
           "verticalFormat": "HH\n—\nmm"
-        }
-      ],
-      "centerBegin": [
-        {
-          "id": "jpi.menu"
-        },
-        {
-          "id": "omarchy.workspaces"
-        },
-        {
-          "id": "omarchy.indicators"
         }
       ],
       "centerEnd": [
@@ -67,6 +60,12 @@
       ],
       "left": [
         {
+          "id": "omarchy.menu"
+        },
+        {
+          "id": "omarchy.workspaces"
+        },
+        {
           "id": "omarchy.keyboard-layout"
         }
       ],
@@ -75,10 +74,13 @@
           "id": "omarchy.tray"
         },
         {
+          "id": "dizziee.system-updates"
+        },
+        {
           "id": "io.github.diegopluna.argus"
         },
         {
-          "id": "dizziee.system-updates"
+          "id": "omarchy.tailscale"
         },
         {
           "id": "robzolkos.github"
@@ -99,29 +101,35 @@
           "id": "omarchy.audio"
         },
         {
-          "id": "jpi.monitor"
+          "id": "user.laptop-controls"
         },
         {
-          "id": "jpi.power",
+          "id": "omarchy.monitor"
+        },
+        {
+          "id": "omarchy.power",
           "showPercentage": true
         }
       ],
-      "tray": []
+      "tray": [
+        {
+          "id": "dizziee.auto-wallpaper"
+        }
+      ]
     },
     "position": "top"
   },
-  "cloneSourceRestores": [
-    "jpi.menu"
-  ],
   "disabledPlugins": [
-    "dizziee.auto-wallpaper",
     "io.github.x3me.nexthop",
-    "omarchy.menu",
+    "jpi.menu",
     "ucmz851.omasecurity",
     "user.apps-menu",
     "user.kbd-backlight",
     "user.process-cleaner"
   ],
+  "dock": {
+    "visibility": "hidden"
+  },
   "idle": {
     "lock": 180,
     "screensaver": 90

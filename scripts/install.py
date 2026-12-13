@@ -145,6 +145,14 @@ def install_shortcuts():
         shutil.copy2(src_menu, dest_menu)
         print(f"    Restored {dest_menu}")
 
+    # 2b. Restore user XKB rules (e.g. winlock)
+    xkb_src = DOTFILES_DIR / ".config" / "xkb"
+    xkb_dest = Path.home() / ".config" / "xkb"
+    if xkb_src.exists():
+        xkb_dest.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(xkb_src, xkb_dest, dirs_exist_ok=True)
+        print(f"    Restored user XKB rules -> {xkb_dest}")
+
     # 3. Restore shortcut helper scripts to ~/.local/bin
     if SHORTCUT_SCRIPTS_SRC.exists():
         for script_path in SHORTCUT_SCRIPTS_SRC.iterdir():
