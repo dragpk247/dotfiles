@@ -33,7 +33,8 @@ else
 fi
 
 if [ -f "$CUSTOM_TOOLS_FILE" ]; then
-  echo -e "  $check_mark Custom tools registered: $(grep -c "^[^#]" "$CUSTOM_TOOLS_FILE" 2>/dev/null || echo 0) tools"
+  tool_count=$(grep -c '^[^#[:space:]]' "$CUSTOM_TOOLS_FILE" 2>/dev/null || true)
+  echo -e "  $check_mark Custom tools registered: ${tool_count:-0} tools"
 else
   echo -e "  $warn_mark No custom tools file ($CUSTOM_TOOLS_FILE)"
 fi
@@ -97,6 +98,10 @@ for t in "${tools[@]}"; do
     echo -e "  $warn_mark Tool missing: $t"
   fi
 done
+
+if [ "${1:-}" = "--no-prompt" ] || [ ! -t 0 ]; then
+  exit 0
+fi
 
 echo -e "\n${C_DIM}─────────────────────────────────────────────────────────────────${C_RESET}"
 echo -e "Navigation: [b] Back to OMNI Menu  |  [Enter / q] Exit to Shell"

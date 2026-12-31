@@ -27,7 +27,7 @@ if [ -f "$SCRIPT_DIR/omni-core.sh" ]; then
 elif [ -f "$HOME/.local/bin/omni-core.sh" ]; then
   OMNI_VERSION=$(grep -m1 '^export OMNI_VERSION=' "$HOME/.local/bin/omni-core.sh" 2>/dev/null | cut -d'"' -f2)
 fi
-OMNI_VERSION="${OMNI_VERSION:-v1.4.0}"
+OMNI_VERSION="${OMNI_VERSION:-v1.5.0}"
 
 PHONE_IP="${PHONE_IP:-127.0.0.1}"
 LAPTOP_IP="${LAPTOP_IP:-127.0.0.1}"
